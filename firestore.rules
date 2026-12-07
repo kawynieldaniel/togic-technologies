@@ -1,0 +1,205 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 4 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedEmail() && request.auth.token.email == 'kawooyadaniel075@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedEmail() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidOrderStatus(status) {
+      return status in ['pending', 'accepted', 'processing', 'delivered', 'cancelled', 'rejected'];
+    }
+
+    function isValidPaymentStatus(paymentStatus) {
+      return paymentStatus in ['unpaid', 'pending', 'paid', 'failed'];
+    }
+
+    function isValidPaymentProvider(provider) {
+      return provider in ['none', 'mtn_momo', 'airtel_money', 'card'];
+    }
+
+    function isValidUrgency(urgency) {
+      return urgency in ['Standard Schedule', 'Same-Day Urgent', 'Product Delivery'];
+    }
+
+    function isValidOrderFields(data) {
+      return data.orderId is string && data.orderId.size() >= 6 && data.orderId.size() <= 40 && data.orderId.matches('^[A-Za-z0-9_\\-]+$')
+        && data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 120
+        && data.customerPhone is string && data.customerPhone.size() >= 9 && data.customerPhone.size() <= 24 && data.customerPhone.matches('^[0-9+\\-()\\s]{9,24}$')
+        && data.deliveryAddress is string && data.deliveryAddress.size() >= 2 && data.deliveryAddress.size() <= 250
+        && data.serviceOrProduct is string && data.serviceOrProduct.size() >= 2 && data.serviceOrProduct.size() <= 120
+        && data.quantity is int && data.quantity >= 1 && data.quantity <= 500
+        && isValidUrgency(data.urgency)
+        && data.instructions is string && data.instructions.size() <= 1000
+        && isValidOrderStatus(data.status)
+        && data.archived is bool
+        && isValidPaymentStatus(data.paymentStatus)
+        && isValidPaymentProvider(data.paymentProvider)
+        && data.transactionRef is string && data.transactionRef.size() <= 100
+        && data.adminNote is string && data.adminNote.size() <= 500
+        && data.readByAdmin is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNewOrder(data, orderId) {
+      return data.keys().hasAll([
+          'orderId', 'customerName', 'customerPhone', 'deliveryAddress',
+          'serviceOrProduct', 'quantity', 'urgency', 'instructions',
+          'status', 'archived', 'paymentStatus', 'paymentProvider',
+          'transactionRef', 'adminNote', 'readByAdmin', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'orderId', 'customerName', 'customerPhone', 'deliveryAddress',
+          'serviceOrProduct', 'quantity', 'urgency', 'instructions',
+          'status', 'archived', 'paymentStatus', 'paymentProvider',
+          'transactionRef', 'adminNote', 'readByAdmin', 'createdAt', 'updatedAt'
+        ])
+        && isValidOrderFields(data)
+        && data.orderId == orderId
+        && data.status == 'pending'
+        && data.archived == false
+        && data.paymentStatus == 'unpaid'
+        && data.transactionRef == ''
+        && data.adminNote == ''
+        && data.readByAdmin == false
+        && data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    function isValidOrderUpdate(data, prev) {
+      return isValidOrderFields(data)
+        && data.orderId == prev.orderId
+        && data.createdAt == prev.createdAt
+        && data.updatedAt == request.time
+        && data.diff(prev).affectedKeys().hasOnly([
+          'status', 'archived', 'paymentStatus', 'paymentProvider',
+          'transactionRef', 'adminNote', 'readByAdmin', 'updatedAt'
+        ]);
+    }
+
+    function isValidOrderHistory(data, orderId, eventId) {
+      return data.keys().hasAll([
+          'eventId', 'orderId', 'action', 'fromStatus',
+          'toStatus', 'note', 'actorEmail', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'eventId', 'orderId', 'action', 'fromStatus',
+          'toStatus', 'note', 'actorEmail', 'createdAt'
+        ])
+        && data.eventId is string && data.eventId == eventId && data.eventId.size() >= 6 && data.eventId.size() <= 64
+        && data.orderId is string && data.orderId == orderId && data.orderId.size() >= 6 && data.orderId.size() <= 40
+        && data.action in [
+          'created', 'accepted', 'processing', 'delivered', 'cancelled',
+          'rejected', 'archived', 'restored', 'payment_updated', 'note_updated'
+        ]
+        && data.fromStatus in ['none', 'pending', 'accepted', 'processing', 'delivered', 'cancelled', 'rejected']
+        && isValidOrderStatus(data.toStatus)
+        && data.note is string && data.note.size() <= 500
+        && data.actorEmail is string && data.actorEmail.size() <= 160
+        && data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    function isValidAdminUser(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'createdAt'])
+        && data.uid is string && data.uid == uid && data.uid.size() >= 4 && data.uid.size() <= 128
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.role == 'admin'
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPushSubscription(data, subscriptionId) {
+      return data.keys().hasAll(['subscriptionId', 'adminUid', 'endpoint', 'deviceLabel', 'createdAt'])
+        && data.keys().hasOnly(['subscriptionId', 'adminUid', 'endpoint', 'deviceLabel', 'createdAt'])
+        && data.subscriptionId is string && data.subscriptionId == subscriptionId
+        && data.adminUid is string && data.adminUid == request.auth.uid && data.adminUid.size() >= 4 && data.adminUid.size() <= 128
+        && data.endpoint is string && data.endpoint.size() >= 10 && data.endpoint.size() <= 600
+        && data.deviceLabel is string && data.deviceLabel.size() <= 120
+        && data.createdAt is timestamp;
+    }
+
+    // Orders Collection
+    match /orders/{orderId} {
+      allow get: if isAdmin() && isValidId(orderId);
+      allow list: if isAdmin();
+      allow create: if isValidId(orderId) && isValidNewOrder(incoming(), orderId);
+      allow update: if isAdmin() && isValidId(orderId) && isValidOrderUpdate(incoming(), existing());
+      allow delete: if isAdmin() && isValidId(orderId);
+
+      // Order History Subcollection (Master Gate via exists / existsAfter)
+      match /history/{eventId} {
+        allow get: if isAdmin() && isValidId(orderId) && isValidId(eventId);
+        allow list: if isAdmin() && isValidId(orderId);
+        allow create: if isValidId(orderId) && isValidId(eventId)
+          && isValidOrderHistory(incoming(), orderId, eventId)
+          && (
+            (isAdmin() && exists(/databases/$(database)/documents/orders/$(orderId)))
+            || (
+              incoming().action == 'created'
+              && incoming().fromStatus == 'none'
+              && incoming().toStatus == 'pending'
+              && incoming().actorEmail == 'customer'
+              && existsAfter(/databases/$(database)/documents/orders/$(orderId))
+            )
+          );
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(orderId) && isValidId(eventId);
+      }
+    }
+
+    // Administrators Collection
+    match /admins/{uid} {
+      allow get: if isAdmin() && isValidId(uid);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(uid) && isValidAdminUser(incoming(), uid) && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(uid) && isValidAdminUser(incoming(), uid)
+        && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(uid) && uid != request.auth.uid;
+    }
+
+    // Admin Push Subscriptions Collection
+    match /pushSubscriptions/{subscriptionId} {
+      allow get: if isAdmin() && isValidId(subscriptionId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(subscriptionId) && isValidPushSubscription(incoming(), subscriptionId) && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(subscriptionId) && isValidPushSubscription(incoming(), subscriptionId)
+        && incoming().subscriptionId == existing().subscriptionId
+        && incoming().adminUid == existing().adminUid
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(subscriptionId);
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "TOGIC TECHNOLOGIES",
+  "description": "TOGIC TECHNOLOGIES — Phone & computer repair, software works, electrical installations, cyber security, electric & razor-wire fencing, automatic gates, alarms, fire safety, car batteries, car shades, solar systems, AC installation and deliveries.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
