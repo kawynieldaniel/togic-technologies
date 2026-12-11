@@ -34,6 +34,9 @@ export default function App() {
   );
 
   const [user, setUser] = useState<User | null>(null);
+  const [darkMode, setDarkMode] = useState(() => {
+  return localStorage.getItem('togic-admin-theme') === 'dark';
+});
   const [authReady, setAuthReady] = useState(false);
 
   const [activeCategory, setActiveCategory] = useState<ServiceCategory>('all');
@@ -42,6 +45,13 @@ export default function App() {
   );
 
   const isOnline = useOnlineStatus();
+
+  useEffect(() => {
+  document.documentElement.classList.toggle('dark', darkMode);
+    localStorage.setItem(
+    'togic-admin-theme',
+    darkMode ? 'dark' : 'light');
+}, [darkMode]);
 
   useEffect(() => {
     return subscribeToAuth((nextUser) => {
@@ -147,6 +157,8 @@ export default function App() {
           authReady={authReady}
           initialSelectedOrderId={selectedAdminOrderId}
           onExitAdmin={exitAdminView}
+            darkMode={darkMode}
+  onToggleTheme={() => setDarkMode((prev) => !prev)}
         />
       ) : (
         <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
