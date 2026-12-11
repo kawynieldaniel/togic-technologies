@@ -590,10 +590,17 @@ async function startServer(): Promise<void> {
       },
       appType: 'spa',
     });
-    app.use(vite.middlewares);
+      app.use(vite.middlewares);
   } else {
+    app.get('/robots.txt', (_req: Request, res: Response) => {
+      res.type('text/plain').send(
+        'User-agent: *\nAllow: /\nDisallow: /api/\n'
+      );
+    });
+
     const distDir = path.resolve(__dirname, 'dist');
     app.use(express.static(distDir));
+
     app.get('*', (_req: Request, res: Response) => {
       res.sendFile(path.resolve(distDir, 'index.html'));
     });
